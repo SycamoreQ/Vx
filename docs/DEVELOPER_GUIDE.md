@@ -125,12 +125,15 @@ whatever is on `PATH`.
 
 For a foreign Linux target, `emit-exe` needs `VX_SYSROOT`, `VX_GCC_TOOLCHAIN`, and
 `VX_RUNTIME_LIB_DIR`. The latter must name a directory containing `libvx_std_core.so` built for
-the target. That runtime must also be installed in the target's loader search path to run the
-executable; `VX_RUNTIME_LIB_DIR` is used at link time and is not embedded as a runtime path. A
-Debian cross-GCC may report `/` from `-print-sysroot` while its target libraries live under
-`/usr/<triple>`; the sysroot and a QEMU `-L` loader prefix are separate settings. Foreign
-`emit-exe` currently omits MLIR runner, shim, and dispatch libraries, so programs using tensor
-printing or dispatch need target-built versions before they can link. `--run` remains native-only.
+the target. Foreign `emit-exe` also needs `VX_MLIR_RUNNER_LIB_DIR`. This directory must contain
+target-built `libmlir_c_runner_utils.so`, `libmlir_runner_utils.so`, `libmlir_float16_utils.so`,
+and `libvx_mlir_shims.so` files. These libraries must be available in the target's loader search
+path at runtime. Set `LD_LIBRARY_PATH` or install them in a target library directory.
+`VX_RUNTIME_LIB_DIR` and `VX_MLIR_RUNNER_LIB_DIR` are used at link time. They are not embedded as
+runtime paths. A Debian cross-GCC may report `/` from `-print-sysroot` while its target libraries
+live under `/usr/<triple>`; the sysroot and a QEMU `-L` loader prefix are separate settings.
+Foreign `emit-exe` still omits dispatch libraries. Programs that use dispatch need target-built
+versions. `--run` remains native-only.
 
 ## What `vxc` can be asked to do
 
