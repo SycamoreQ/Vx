@@ -1,0 +1,32 @@
+//===- a_match_with_incompatible_static_tensor_shapes.vx - Vx Compiler ---===//
+//
+// Part of the Vx Project, under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// A match must not cast between memrefs with incompatible static extents.
+// The first arm establishes the merge type as [2], while the second arm
+// produces [3]. These are different buffer shapes and cannot be reconciled
+// with memref.cast.
+//
+// RUN: not vxc %s 2>&1 | FileCheck %s
+//
+// CHECK: error:
+
+import core::option;
+
+fn main() -> i32 {
+    let v: Tensor<i64, [2]> = match Option<bool>::None {
+        Option<bool>::Some(b) => {
+            Tensor<i64, [2]>::fill(1i64)
+        }
+        Option<bool>::None => {
+            Tensor<i64, [3]>::fill(3i64)
+        }
+    };
+
+    print(v[0]);
+    return 0i32;
+}

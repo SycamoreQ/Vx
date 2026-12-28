@@ -1,0 +1,29 @@
+//===- a_match_with_one_incompatible_tensor_dimension.vx - Vx Compiler ----===//
+//
+// Part of the Vx Project, under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Matching rank and element type is not sufficient for memref.cast.
+// Every pair of static dimensions must also agree.
+//
+// RUN: not vxc %s 2>&1 | FileCheck %s
+//
+// CHECK: 'memref.cast' op operand type 'memref<2x8xi64>' and result type 'memref<2x4xi64>' are cast incompatible
+
+import core::option;
+
+fn main() -> i32 {
+    let v: Tensor<i64, [2, 4]> = match Option<bool>::None {
+        Option<bool>::Some(b) => {
+            Tensor<i64, [2, 4]>::fill(1i64)
+        }
+        Option<bool>::None => {
+            Tensor<i64, [2, 8]>::fill(3i64)
+        }
+    };
+
+    return 0i32;
+}

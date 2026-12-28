@@ -409,6 +409,45 @@ pub(crate) fn memref_dims(ty: Type<'_>) -> Vec<Option<i64>> {
         .collect()
 }
 
+/// Whether a `memref.cast` from `from` to `to` is valid MLIR: the element type, rank and
+/// memory space must match, every pair of extents must agree or have a dynamic side, and any
+/// layout difference must be stride-compatible.
+pub(crate) fn memref_cast_compatible(from_ty: Type<'_>, to_ty: Type<'_>) -> bool {
+    let (Ok(from), Ok(to)) = (MemRefType::try_from(from_ty), MemRefType::try_from(to_ty)) else {
+        return false;
+    };
+    if from.element() != to.element()
+        || from.rank() != to.rank()
+        || from.memory_space() != to.memory_space()
+    {
+        return false;
+    }
+    let from_dims = memref_dims(from_ty);
+    let to_dims = memref_dims(to_ty);
+    if !from_dims
+        .iter()
+        .zip(&to_dims)
+        .all(|(from, to)| match (from, to) {
+            (Some(from), Some(to)) => from == to,
+            _ => true,
+        })
+    {
+        return false;
+    }
+    if from.layout() == to.layout() {
+        return true;
+    }
+    let (from_strides, from_offset) = from.strides_and_offset();
+    let (to_strides, to_offset) = to.strides_and_offset();
+    let compatible = |a: i64, b: i64| a == i64::MIN || b == i64::MIN || a == b;
+    compatible(from_offset, to_offset)
+        && from_strides.len() == to_strides.len()
+        && from_strides
+            .iter()
+            .zip(&to_strides)
+            .all(|(a, b)| compatible(*a, *b))
+}
+
 /// The stride of the last axis of a memref type. `None` for a memref of rank 0, and for a stride
 /// known only when the program runs, such as that of a broadcast view.
 pub(crate) fn last_stride(ty: Type<'_>) -> Option<i64> {
@@ -865,9 +904,12 @@ impl<'c> MeliorGenerator<'c> {
             }
         }
 
-        // Two memrefs in the same memory space, with one element type and rank, are the same
-        // buffer; only the static extents differ. `Tensor::fill` on a static type lowers to the
-        // dynamic form, while a match merge block takes its type from the annotation.
+        // Two memrefs with the same element type, rank, layout and memory space
+        // refer to the same buffer. Their extents may differ only where at least
+        // one side is dynamic.
+        //
+        // `Tensor::fill` on a static type lowers to the dynamic form, while a
+        // match merge block takes its type from the annotation.
         if is_any_memref(from_ty) && is_any_memref(to_ty) {
             if let (Ok(from), Ok(to)) = (MemRefType::try_from(from_ty), MemRefType::try_from(to_ty))
             {
@@ -875,6 +917,12 @@ impl<'c> MeliorGenerator<'c> {
                     && from.rank() == to.rank()
                     && memory_space(from_ty) == memory_space(to_ty)
                 {
+                    if !memref_cast_compatible(from_ty, to_ty) {
+                        return Err(LowerError::ParseType(format!(
+                            "error: 'memref.cast' op operand type '{from_ty}' and result type \
+                             '{to_ty}' are cast incompatible"
+                        )));
+                    }
                     let cast_op =
                         melior::ir::operation::OperationBuilder::new("memref.cast", self.loc())
                             .add_operands(&[val])
@@ -948,9 +996,9 @@ impl<'c> MeliorGenerator<'c> {
             return Ok(block.append_operation(cast_op).result(0)?.into());
         }
 
-        // Any other pair of float types, which includes every pair with an fp8 or fp4 side. Two
-        // different types of one width (`f8e4m3` and `f8e5m2`) go through f32, which holds every
-        // value of both, so the value rounds only once.
+        // Any other pair of float types, which includes every pair with an fp8
+        // or fp4 side. Two different types of one width go through f32, which
+        // holds every value of both, so the value rounds only once.
         if from_ty.is_float() && to_ty.is_float() && from_ty != to_ty {
             let from_bits = scalar_bits(from_ty).unwrap_or(0);
             let to_bits = scalar_bits(to_ty).unwrap_or(0);
@@ -1171,7 +1219,8 @@ impl<'c> MeliorGenerator<'c> {
                 std::backtrace::Backtrace::force_capture()
             );
         }
-        // Default to unrealized_conversion_cast if nothing matches but we need a cast
+
+        // Default to unrealized_conversion_cast if nothing matches but we need a cast.
         let cast_op = melior::ir::operation::OperationBuilder::new(
             "builtin.unrealized_conversion_cast",
             self.loc(),

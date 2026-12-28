@@ -2569,6 +2569,12 @@ pub(crate) fn cast_memref<'c>(
         current = spaced_ty;
     }
     if current != to {
+        if !crate::codegen::generator::memref_cast_compatible(current, to) {
+            return Err(LowerError::ParseType(format!(
+                "error: 'memref.cast' op operand type '{current}' and result type '{to}' are \
+                 cast incompatible"
+            )));
+        }
         val = block
             .append_operation(
                 OperationBuilder::new("memref.cast", gen.loc())

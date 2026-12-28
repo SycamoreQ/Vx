@@ -290,6 +290,48 @@ impl MemrefTy {
         self.space
     }
 
+    /// Whether a `memref.cast` from this type to `to` is valid MLIR: the element type, rank,
+    /// memory space and extents must agree, and a layout difference must be compatible.
+    pub fn can_cast_to(&self, to: &MemrefTy) -> bool {
+        if self.elem != to.elem || self.rank() != to.rank() || self.space != to.space {
+            return false;
+        }
+        if !self.dims.iter().zip(&to.dims).all(|(a, b)| match (a, b) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        }) {
+            return false;
+        }
+        if self.layout == to.layout {
+            return true;
+        }
+        let (strides, offset) = self.strides_and_offset();
+        let (to_strides, to_offset) = to.strides_and_offset();
+        let compatible = |a: Option<i64>, b: Option<i64>| match (a, b) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        };
+        strides.len() == to_strides.len()
+            && compatible(offset, to_offset)
+            && strides
+                .iter()
+                .zip(&to_strides)
+                .all(|(a, b)| compatible(*a, *b))
+    }
+
+    fn strides_and_offset(&self) -> (Vec<Option<i64>>, Option<i64>) {
+        if let Some(layout) = &self.layout {
+            return (layout.strides.clone(), layout.offset);
+        }
+        let mut strides = vec![None; self.dims.len()];
+        let mut expect = Some(1i64);
+        for k in (0..self.dims.len()).rev() {
+            strides[k] = expect;
+            expect = expect.zip(self.dims[k]).and_then(|(e, d)| e.checked_mul(d));
+        }
+        (strides, Some(0))
+    }
+
     /// Whether every extent is known at compile time.
     pub fn has_static_shape(&self) -> bool {
         self.dims.iter().all(Option::is_some)

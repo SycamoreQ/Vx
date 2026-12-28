@@ -46,6 +46,10 @@ mod emit;
 #[derive(Debug)]
 pub enum ModuleEmitError {
     Declined(Decline),
+    IncompatibleMemrefCast {
+        from: String,
+        to: String,
+    },
     ConflictingLayouts {
         first: Box<crate::layout::GeneratedAggregateLayout>,
         second: Box<crate::layout::GeneratedAggregateLayout>,
@@ -58,7 +62,12 @@ pub enum ModuleEmitError {
 
 impl From<Decline> for ModuleEmitError {
     fn from(why: Decline) -> Self {
-        Self::Declined(why)
+        match why {
+            Decline::IncompatibleMemrefCast { from, to } => {
+                Self::IncompatibleMemrefCast { from, to }
+            }
+            other => Self::Declined(other),
+        }
     }
 }
 
@@ -66,6 +75,11 @@ impl std::fmt::Display for ModuleEmitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Declined(why) => write!(f, "{why}"),
+            Self::IncompatibleMemrefCast { from, to } => write!(
+                f,
+                "error: 'memref.cast' op operand type '{from}' and result type '{to}' are cast \
+                 incompatible"
+            ),
             Self::ConflictingLayouts { first, second } => write!(
                 f,
                 "Internal compiler error: generated layouts disagree for type {:?}.\n\

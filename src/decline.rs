@@ -110,6 +110,10 @@ pub enum Decline {
     /// A construct the flat path lowers only in memory mode, reached in register mode.
     NeedsMemoryMode { construct: &'static str },
 
+    /// An invalid `memref.cast` between two incompatible memref types. This is a program
+    /// error, not a gap in the flat path.
+    IncompatibleMemrefCast { from: String, to: String },
+
     /// Something the flat path does not lower yet that is none of the above. `what` is a short
     /// fixed phrase, never a formatted value, so the histogram groups.
     Unsupported { what: &'static str },
@@ -142,6 +146,7 @@ impl Decline {
             Decline::BuiltinShape { .. } => "builtin-shape",
             Decline::TypeNotModelled { .. } => "type-not-modelled",
             Decline::NeedsMemoryMode { .. } => "needs-memory-mode",
+            Decline::IncompatibleMemrefCast { .. } => "incompatible-memref-cast",
             Decline::Unsupported { .. } => "unsupported",
             Decline::EmitterGap { .. } => "emitter-gap",
         }
@@ -188,6 +193,9 @@ impl Decline {
             Decline::BuiltinShape { builtin, .. } => format!("builtin-shape({builtin})"),
             Decline::TypeNotModelled { what } => format!("type-not-modelled({what})"),
             Decline::NeedsMemoryMode { construct } => format!("needs-memory-mode({construct})"),
+            Decline::IncompatibleMemrefCast { from, to } => {
+                format!("incompatible-memref-cast({from}->{to})")
+            }
             Decline::Unsupported { what } => format!("unsupported({what})"),
             Decline::EmitterGap { site, .. } => format!("emitter-gap({site})"),
         }
@@ -207,6 +215,10 @@ impl fmt::Display for Decline {
             Decline::NeedsMemoryMode { construct } => {
                 write!(f, "{construct} lowers only in memory mode")
             }
+            Decline::IncompatibleMemrefCast { from, to } => write!(
+                f,
+                "'memref.cast' op operand type '{from}' and result type '{to}' are cast incompatible"
+            ),
             Decline::Unsupported { what } => write!(f, "no flat lowering for {what}"),
             Decline::EmitterGap { site, function } => {
                 write!(f, "an emitter gap at {site}")?;

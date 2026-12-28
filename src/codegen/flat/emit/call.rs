@@ -297,7 +297,9 @@ impl FnEmit<'_> {
             );
             let tag = format!("imc{idx}_{k}");
             let c = match written {
-                Some(written) => self.cast_memref_value(&tag, &name, &actual, &written)?,
+                Some(written) => {
+                    self.cast_memref_value_for_inline_mlir(&tag, &name, &actual, &written)?
+                }
                 // A type that `MemrefTy` cannot hold: MLIR checks the cast.
                 None => {
                     let c = format!("%{tag}");

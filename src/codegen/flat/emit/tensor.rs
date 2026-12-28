@@ -43,6 +43,29 @@ impl FnEmit<'_> {
         src_ty: &MemrefTy,
         dst_ty: &MemrefTy,
     ) -> Lowered<String> {
+        self.cast_memref_value_impl(tag, val, src_ty, dst_ty, true)
+    }
+
+    /// Cast a memref in an `mlir!` block input without checking compatibility here: let the MLIR
+    /// parser report the invalid cast, so `parse_emitted_module` can name the block and its input.
+    pub(crate) fn cast_memref_value_for_inline_mlir(
+        &mut self,
+        tag: &str,
+        val: &str,
+        src_ty: &MemrefTy,
+        dst_ty: &MemrefTy,
+    ) -> Lowered<String> {
+        self.cast_memref_value_impl(tag, val, src_ty, dst_ty, false)
+    }
+
+    fn cast_memref_value_impl(
+        &mut self,
+        tag: &str,
+        val: &str,
+        src_ty: &MemrefTy,
+        dst_ty: &MemrefTy,
+        check_cast: bool,
+    ) -> Lowered<String> {
         if src_ty == dst_ty {
             return Ok(val.to_string());
         }
@@ -61,6 +84,12 @@ impl FnEmit<'_> {
             (val, src_ty)
         };
         let Some(layout) = src_ty.layout().filter(|_| dst_ty.layout().is_none()) else {
+            if check_cast && !src_ty.can_cast_to(dst_ty) {
+                return Err(Decline::IncompatibleMemrefCast {
+                    from: src_ty.to_string(),
+                    to: dst_ty.to_string(),
+                });
+            }
             let c = format!("%{tag}");
             self.body += &format!("  {c} = memref.cast {val} : {src_ty} to {dst_ty}\n");
             return Ok(c);
@@ -112,6 +141,12 @@ impl FnEmit<'_> {
             &format!("  {r} = builtin.unrealized_conversion_cast {d2} : {desc} to {plain}\n");
         if plain == *dst_ty {
             return Ok(r);
+        }
+        if check_cast && !plain.can_cast_to(dst_ty) {
+            return Err(Decline::IncompatibleMemrefCast {
+                from: plain.to_string(),
+                to: dst_ty.to_string(),
+            });
         }
         let c = format!("%{tag}");
         self.body += &format!("  {c} = memref.cast {r} : {plain} to {dst_ty}\n");
